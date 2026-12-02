@@ -25,8 +25,8 @@ if ([int]$currentVersion.CurrentBuildNumber -lt 22000) {
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $repository = 'elonjack/vps-security-bootstrap'
-$releaseVersion = 'v1.4.9'
-$expectedScriptSha256 = '1E3F03A6BB7FB8D22E59E547ED835161B6E80E901245A9A9F9261959AD07F2A8'
+$releaseVersion = 'v1.4.10'
+$expectedScriptSha256 = '404EC8F8A50B557931124F638F666CAD9206769A7B7A39558A4E2A0C629E322B'
 $workDirectory = Join-Path ([IO.Path]::GetTempPath()) "vps-security-$releaseVersion-$([guid]::NewGuid().ToString('N'))"
 $baseUrl = "https://github.com/$repository/releases/download/$releaseVersion"
 $scriptPath = Join-Path $workDirectory 'windows-bootstrap.ps1'
