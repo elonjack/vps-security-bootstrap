@@ -100,6 +100,8 @@ bash <(curl -fsSL https://github.com/elonjack/vps-security-bootstrap/releases/la
 | `9. 追加额外 UDP 放行端口` | **追加设置** UDP 端口：保留当前端口，只加入这次输入的新端口/范围；自动去重并合并相邻范围。直接回车取消，不修改任何端口。 |
 | `0. 返回主菜单` | 不修改防火墙。 |
 
+已启用本项目防火墙的 Debian 主机可在新版子菜单选择 `7`，用保存的 TCP/UDP 端口更新重载配置。之后，`systemctl reload nftables` 只在一个事务中替换 `inet vps_security_bootstrap`，保留 Fail2ban、Docker 等其他规则表。配置有误时，已生效的规则继续保留。若另有规则维护在 `/etc/nftables.conf`，需要使用其各自的加载流程。`stop` 和 `restart` 仍遵循发行版服务定义。
+
 例如当前 TCP 已放行 `80,443`，想再开放 `51820`，请选择 `8` 并输入 `51820`；结果会变成 `80,443,51820`。只有想完全改成另一组端口时，才选择 `2` 或 `3`。
 
 要直接进入防火墙菜单：
@@ -169,12 +171,12 @@ Windows 备份在 `C:\ProgramData\VpsSecurityBootstrap\backups\时间戳-随机�
 
 ## 固定版本与完整性校验
 
-当前版本为 `v1.4.9`。安装器只会运行与其内置 SHA-256 匹配的主脚本。Windows 的快速命令会先将 UTF-8 BOM 脚本保存为文件，再由 Windows PowerShell 5.1 执行；从 32 位 PowerShell 启动时，安装器会自动改用 64 位 Windows PowerShell。不要用 `Invoke-Expression` 直接执行该安装器。哈希校验不能替代独立的发布签名或对 Release 的人工审阅。
+当前版本为 `v1.4.10`。Windows 安装器使用内置 SHA-256，Debian 安装器使用对应 Release 的 SHA-256 文件。Windows 的快速命令会先将 UTF-8 BOM 脚本保存为文件，再由 Windows PowerShell 5.1 执行；从 32 位 PowerShell 启动时，安装器会自动改用 64 位 Windows PowerShell。不要用 `Invoke-Expression` 直接执行该安装器。哈希校验不能替代独立的发布签名或对 Release 的人工审阅。
 
 ### Debian
 
 ```bash
-version=v1.4.9
+version=v1.4.10
 base="https://github.com/elonjack/vps-security-bootstrap/releases/download/$version"
 curl -fSLO "$base/install.sh"
 curl -fSLO "$base/install.sh.sha256"
@@ -185,7 +187,7 @@ bash install.sh
 ### Windows
 
 ```powershell
-$version = 'v1.4.9'
+$version = 'v1.4.10'
 $base = "https://github.com/elonjack/vps-security-bootstrap/releases/download/$version"
 Invoke-WebRequest "$base/install.ps1" -OutFile install.ps1
 Invoke-WebRequest "$base/install.ps1.sha256" -OutFile install.ps1.sha256

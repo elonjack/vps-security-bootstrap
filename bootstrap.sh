@@ -4,7 +4,7 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 
 readonly APP='vps-security-bootstrap'
-readonly SCRIPT_VERSION='v1.4.9'
+readonly SCRIPT_VERSION='v1.4.10'
 readonly CONF_DIR='/etc/vps-security'
 readonly SSH_DROPIN='/etc/ssh/sshd_config.d/00-vps-security-bootstrap.conf'
 readonly LEGACY_SSH_DROPIN='/etc/ssh/sshd_config.d/99-vps-security-bootstrap.conf'
@@ -455,18 +455,28 @@ apply_firewall_policy() {
   rm -f "$validation_tmp"
 
   nft_bin=$(command -v nft)
-  cat > "$loader_tmp" <<EOF
-#!/usr/bin/env bash
-set -Eeuo pipefail
-"$nft_bin" delete table inet "$FIREWALL_TABLE" 2>/dev/null || true
-exec "$nft_bin" -f "$FIREWALL_CONFIG"
+  # Add an empty table if absent so the same atomic batch works on first load and reload.
+  if ! cat > "$loader_tmp" <<EOF
+#!/bin/sh
+set -eu
+exec "$nft_bin" -f - <<'NFT'
+add table inet $FIREWALL_TABLE
+delete table inet $FIREWALL_TABLE
+include "$FIREWALL_CONFIG"
+NFT
 EOF
-  chmod 0700 "$loader_tmp"
+  then
+    restore_firewall_files "$backup_dir"
+    rm -rf -- "$backup_dir"
+    rm -f "$config_tmp" "$tcp_tmp" "$udp_tmp" "$loader_tmp"
+    return 1
+  fi
   if ! mv -f "$config_tmp" "$FIREWALL_CONFIG" ||
     ! mv -f "$tcp_tmp" "$FIREWALL_TCP_PORTS_FILE" ||
     ! mv -f "$udp_tmp" "$FIREWALL_UDP_PORTS_FILE" ||
+    ! chmod 0700 "$loader_tmp" ||
     ! mv -f "$loader_tmp" "$FIREWALL_LOADER" ||
-    ! printf '[Service]\nExecStartPost=%s\n' "$FIREWALL_LOADER" > "$NFTABLES_DROPIN" ||
+    ! printf '[Service]\nExecStartPost=%s\nExecReload=\nExecReload=%s\n' "$FIREWALL_LOADER" "$FIREWALL_LOADER" > "$NFTABLES_DROPIN" ||
     ! systemctl daemon-reload ||
     ! systemctl enable nftables; then
     restore_firewall_files "$backup_dir"
@@ -478,9 +488,8 @@ EOF
   # Only the table owned by this script is replaced. Fail2ban and other applications keep their own tables.
   if systemctl is-active --quiet nftables; then
     if ! "$FIREWALL_LOADER"; then
+      # The failed nft transaction leaves the previously loaded rules in place.
       restore_firewall_files "$backup_dir"
-      nft delete table inet "$FIREWALL_TABLE" 2>/dev/null || true
-      [ ! -f "$FIREWALL_LOADER" ] || "$FIREWALL_LOADER" 2>/dev/null || true
       rm -rf -- "$backup_dir"
       return 1
     fi

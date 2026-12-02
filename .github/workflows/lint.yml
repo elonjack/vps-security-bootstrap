@@ -30,8 +30,10 @@ jobs:
           test "$(head -n 1 bootstrap.sh)" = '#!/usr/bin/env bash'
           test "$(head -n 1 install.sh)" = '#!/usr/bin/env bash'
           ! grep -n $'\r' bootstrap.sh install.sh
-          bash -n bootstrap.sh install.sh
-          shellcheck --severity=warning bootstrap.sh install.sh
+          for script in bootstrap.sh install.sh tests/nftables-reload-regression.sh; do
+            bash -n "$script"
+          done
+          shellcheck --severity=warning bootstrap.sh install.sh tests/nftables-reload-regression.sh
           version=$(sed -n "s/^readonly SCRIPT_VERSION='\\([^']*\\)'$/\\1/p" bootstrap.sh)
           installer_version=$(sed -n "s/^readonly INSTALLER_VERSION='\\([^']*\\)'$/\\1/p" install.sh)
           test -n "$version"
@@ -71,6 +73,29 @@ jobs:
           ! grep -F 'systemctl restart nftables' bootstrap.sh
           grep -F '20000-20199' README.md
           git diff --check
+
+  nftables:
+    name: nftables reload on Debian ${{ matrix.release }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        release: [bookworm, trixie]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Test managed reload in an isolated network namespace
+        run: |
+          docker run --rm --cap-add=NET_ADMIN \
+            --volume "$PWD:/src:ro" --workdir /src \
+            debian:${{ matrix.release }}-slim bash -euc '
+              apt-get update -qq
+              apt-get install -y --no-install-recommends nftables python3
+              nft --version
+              bash tests/nftables-reload-regression.sh
+            '
 
   powershell:
     name: Windows PowerShell 5.1 syntax and smoke tests
