@@ -55,6 +55,7 @@ try {
 | `2. 更换 Telegram Bot Token` | 更新 Telegram Token、Chat ID 和 VPS 名称；用于 SSH 登录成功和 Fail2ban 封禁通知。 | 不会修改 SSH、公钥、端口、Fail2ban 策略或防火墙。 |
 | `3. nftables 防火墙操作` | 进入防火墙子菜单，管理本项目的入站放行端口。 | 不会修改 SSH 公钥或 Fail2ban。网站、HY2、VPN 等端口必须在这里明确放行。 |
 | `4. 更新 / 修复已有安装` | 升级 Debian 软件包，并重新应用本项目当前版本管理的 SSH、Fail2ban、Telegram 和 nftables 配置。 | 保留 root SSH 公钥、SSH 端口、Fail2ban 白名单、Telegram 配置和额外 TCP/UDP 放行端口；仅需一次确认。若不是由本项目初始化，请选 `1`。 |
+| `5. 追加应急 SSH 公钥` | 备份 `/root/.ssh/authorized_keys`，再追加一把 root 公钥。 | 同一公钥已存在时直接退出。无需升级软件包或重载服务。 |
 | `0. 退出` | 不做任何修改。 | — |
 
 防火墙只包含一个固定的 root-only HE 规则文件 `/etc/vps-security/he-protocol41.nft`；普通使用时它为空。防火墙不会加载任意规则目录，避免为未使用 HE 的 VPS 留下通用扩展入口。
@@ -76,6 +77,18 @@ bash <(curl -fsSL https://github.com/elonjack/vps-security-bootstrap/releases/la
 ```
 
 该路径不会要求再次粘贴 SSH 公钥，也不会更换现有端口或清空防火墙额外端口；会明确提示并确认后执行 `apt upgrade`。
+
+### Debian 添加应急 SSH 公钥
+
+在自己的电脑上生成一对独立、设有口令的 SSH 密钥。私钥单独加密保存，只把 `.pub` 文件的一整行提供给 VPS。在已有 SSH 会话中以 root 运行最新版安装器，选择 `5`，也可以直接进入追加向导：
+
+```bash
+bash <(curl -fsSL https://github.com/elonjack/vps-security-bootstrap/releases/latest/download/install.sh) --add-recovery-key
+```
+
+粘贴公钥后，对照本机 `ssh-keygen -lf 应急密钥.pub` 显示的指纹并确认。脚本会显示备份文件的路径。保持原窗口打开，用应急私钥另开一个连接验证。现有 SSH、Fail2ban、防火墙与通知配置无需调整。自动化可把公钥文件传给 `bash install.sh -- --add-recovery-key-file /path/to/recovery.pub`。
+
+后续更新请选择 `4`。如果主动选择 `1. 初次部署 / 重新加固 SSH`，原有应急公钥会和其他旧公钥一起被替换，需要用 `5` 重新追加。
 
 ### Debian Fail2ban 封禁策略
 
@@ -171,12 +184,12 @@ Windows 备份在 `C:\ProgramData\VpsSecurityBootstrap\backups\时间戳-随机�
 
 ## 固定版本与完整性校验
 
-当前版本为 `v1.4.10`。Windows 安装器使用内置 SHA-256，Debian 安装器使用对应 Release 的 SHA-256 文件。Windows 的快速命令会先将 UTF-8 BOM 脚本保存为文件，再由 Windows PowerShell 5.1 执行；从 32 位 PowerShell 启动时，安装器会自动改用 64 位 Windows PowerShell。不要用 `Invoke-Expression` 直接执行该安装器。哈希校验不能替代独立的发布签名或对 Release 的人工审阅。
+当前版本为 `v1.4.11`。Windows 安装器使用内置 SHA-256，Debian 安装器使用对应 Release 的 SHA-256 文件。Windows 的快速命令会先将 UTF-8 BOM 脚本保存为文件，再由 Windows PowerShell 5.1 执行；从 32 位 PowerShell 启动时，安装器会自动改用 64 位 Windows PowerShell。不要用 `Invoke-Expression` 直接执行该安装器。哈希校验不能替代独立的发布签名或对 Release 的人工审阅。
 
 ### Debian
 
 ```bash
-version=v1.4.10
+version=v1.4.11
 base="https://github.com/elonjack/vps-security-bootstrap/releases/download/$version"
 curl -fSLO "$base/install.sh"
 curl -fSLO "$base/install.sh.sha256"
@@ -187,7 +200,7 @@ bash install.sh
 ### Windows
 
 ```powershell
-$version = 'v1.4.10'
+$version = 'v1.4.11'
 $base = "https://github.com/elonjack/vps-security-bootstrap/releases/download/$version"
 Invoke-WebRequest "$base/install.ps1" -OutFile install.ps1
 Invoke-WebRequest "$base/install.ps1.sha256" -OutFile install.ps1.sha256

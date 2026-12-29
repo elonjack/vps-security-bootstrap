@@ -30,10 +30,10 @@ jobs:
           test "$(head -n 1 bootstrap.sh)" = '#!/usr/bin/env bash'
           test "$(head -n 1 install.sh)" = '#!/usr/bin/env bash'
           ! grep -n $'\r' bootstrap.sh install.sh
-          for script in bootstrap.sh install.sh tests/nftables-reload-regression.sh; do
+          for script in bootstrap.sh install.sh tests/nftables-reload-regression.sh tests/recovery-key-regression.sh; do
             bash -n "$script"
           done
-          shellcheck --severity=warning bootstrap.sh install.sh tests/nftables-reload-regression.sh
+          shellcheck --severity=warning bootstrap.sh install.sh tests/nftables-reload-regression.sh tests/recovery-key-regression.sh
           version=$(sed -n "s/^readonly SCRIPT_VERSION='\\([^']*\\)'$/\\1/p" bootstrap.sh)
           installer_version=$(sed -n "s/^readonly INSTALLER_VERSION='\\([^']*\\)'$/\\1/p" install.sh)
           test -n "$version"
@@ -92,9 +92,10 @@ jobs:
             --volume "$PWD:/src:ro" --workdir /src \
             debian:${{ matrix.release }}-slim bash -euc '
               apt-get update -qq
-              apt-get install -y --no-install-recommends nftables python3
+              apt-get install -y --no-install-recommends nftables python3 openssh-client util-linux
               nft --version
               bash tests/nftables-reload-regression.sh
+              bash tests/recovery-key-regression.sh
             '
 
   powershell:

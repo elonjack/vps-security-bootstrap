@@ -4,7 +4,7 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 
 readonly APP='vps-security-bootstrap'
-readonly SCRIPT_VERSION='v1.4.10'
+readonly SCRIPT_VERSION='v1.4.11'
 readonly CONF_DIR='/etc/vps-security'
 readonly SSH_DROPIN='/etc/ssh/sshd_config.d/00-vps-security-bootstrap.conf'
 readonly LEGACY_SSH_DROPIN='/etc/ssh/sshd_config.d/99-vps-security-bootstrap.conf'
@@ -44,6 +44,8 @@ INTERACTIVE_FLAG=0
 ROTATE_TELEGRAM=0
 FIREWALL_ONLY=0
 UPDATE_EXISTING=0
+ADD_RECOVERY_KEY=0
+RECOVERY_KEY_FILE=''
 FAIL2BAN_MUTATION_ACTIVE=0
 FAIL2BAN_WAS_ACTIVE=0
 FAIL2BAN_WAS_ENABLED=0
@@ -86,6 +88,10 @@ usage() {
 
 更新已有的本脚本安装（保留 SSH 公钥、端口、白名单、Telegram 和额外端口）：
   sudo bash bootstrap.sh --update-existing
+
+单独追加 root 的应急 SSH 公钥：
+  sudo bash bootstrap.sh --add-recovery-key
+  sudo bash bootstrap.sh --add-recovery-key-file /path/to/recovery_ed25519.pub
 
 自动化用法（传入参数，不进入向导）：
 EOF
@@ -151,6 +157,19 @@ while [ "$#" -gt 0 ]; do
     --rotate-telegram-token) ROTATE_TELEGRAM=1; INTERACTIVE=1; INTERACTIVE_FLAG=1; shift ;;
     --firewall) FIREWALL_ONLY=1; INTERACTIVE=1; INTERACTIVE_FLAG=1; shift ;;
     --update-existing) UPDATE_EXISTING=1; INTERACTIVE=1; INTERACTIVE_FLAG=1; shift ;;
+    --add-recovery-key)
+      [ "$ORIGINAL_ARGC" -eq 1 ] || die '--add-recovery-key 必须单独使用。'
+      ADD_RECOVERY_KEY=1
+      INTERACTIVE=1
+      shift
+      ;;
+    --add-recovery-key-file)
+      need_value "$@"
+      [ "$ORIGINAL_ARGC" -eq 2 ] || die '--add-recovery-key-file 只接受一个公钥文件。'
+      ADD_RECOVERY_KEY=1
+      RECOVERY_KEY_FILE=$2
+      shift 2
+      ;;
     -h|--help) usage; exit 0 ;;
     *) die "未知参数：$1（使用 --help 查看用法）" ;;
   esac
@@ -713,7 +732,7 @@ prompt_for_public_key() {
     PUBLIC_KEY=${PUBLIC_KEY%$'\r'}
     if [ -n "$PUBLIC_KEY" ]; then
       discard_pasted_empty_lines
-      prompt_line '已接收 SSH 公钥，继续设置 SSH 端口。'
+      prompt_line '已接收 SSH 公钥。'
       return 0
     fi
     prompt_line '错误：SSH 公钥不能为空；请粘贴 .pub 文件中的完整一行内容后按回车。'
@@ -726,15 +745,17 @@ interactive_wizard() {
   [ -t 0 ] || die '交互式向导需要终端；自动化运行请传入 --public-key-file 等参数。'
   clear 2>/dev/null || true
   print_banner
-  if [ "$ROTATE_TELEGRAM" -eq 0 ] && [ "$FIREWALL_ONLY" -eq 0 ] && [ "$UPDATE_EXISTING" -eq 0 ]; then
+  if [ "$ROTATE_TELEGRAM" -eq 0 ] && [ "$FIREWALL_ONLY" -eq 0 ] &&
+    [ "$UPDATE_EXISTING" -eq 0 ] && [ "$ADD_RECOVERY_KEY" -eq 0 ]; then
     printf '%b请选择操作：%b\n' "$STYLE_MENU" "$STYLE_RESET"
     menu_option 1 '初次部署 / 重新加固 SSH' '覆盖 root 公钥，更新 SSH / Fail2ban，并启用本脚本防火墙'
     menu_option 2 '更换 Telegram Bot Token' '不修改 SSH、公钥、端口或 Fail2ban'
     menu_option 3 'nftables 防火墙操作' '查看、管理、启用、停用或重载本脚本的防火墙规则'
     menu_option 4 '更新 / 修复已有安装' '保留现有配置，更新系统软件包和本脚本管理的 SSH、Fail2ban、Telegram 与防火墙组件'
+    menu_option 5 '追加应急 SSH 公钥' '先备份现有公钥，再追加一把 root 公钥'
     menu_option 0 '退出，不做任何修改'
     while true; do
-      if ! read -r -p "${STYLE_MENU}请选择 [1/2/3/4/0，无默认值]：${STYLE_RESET}" answer; then
+      if ! read -r -p "${STYLE_MENU}请选择 [1/2/3/4/5/0，无默认值]：${STYLE_RESET}" answer; then
         die '未读取到菜单选项，操作已取消。'
       fi
       case "$answer" in
@@ -742,14 +763,16 @@ interactive_wizard() {
         2) ROTATE_TELEGRAM=1; break ;;
         3) FIREWALL_ONLY=1; break ;;
         4) UPDATE_EXISTING=1; break ;;
+        5) ADD_RECOVERY_KEY=1; break ;;
         0) exit 0 ;;
-        *) printf '%b请输入 1、2、3、4 或 0。%b\n' "$STYLE_ERROR" "$STYLE_RESET" ;;
+        *) printf '%b请输入 1、2、3、4、5 或 0。%b\n' "$STYLE_ERROR" "$STYLE_RESET" ;;
       esac
     done
   fi
   [ "$ROTATE_TELEGRAM" -eq 0 ] || return 0
   [ "$FIREWALL_ONLY" -eq 0 ] || return 0
   [ "$UPDATE_EXISTING" -eq 0 ] || return 0
+  [ "$ADD_RECOVERY_KEY" -eq 0 ] || return 0
   prompt_block <<'EOF'
 注意：
   1. 只保留 root 作为 SSH 用户，并且只允许本次提供的 SSH 公钥登录。
@@ -837,7 +860,7 @@ case "${VERSION_ID%%.*}" in
   12|13) ;;
   *) die '此脚本仅支持 Debian 12 或 13。' ;;
 esac
-[ -d /run/systemd/system ] || die '此脚本需要 systemd。'
+[ "$ADD_RECOVERY_KEY" -eq 1 ] || [ -d /run/systemd/system ] || die '此脚本需要 systemd。'
 [ "$INTERACTIVE" -eq 0 ] || interactive_wizard
 [ "$FIREWALL_ONLY" -eq 0 ] || {
   firewall_menu
@@ -984,6 +1007,69 @@ validate_public_key() {
   fi
 }
 
+append_recovery_key() {
+  local ssh_dir=/root/.ssh key_file=/root/.ssh/authorized_keys
+  local lock_fd fingerprint existing_keys backup prepared
+  local -a key_lines
+
+  [ -f "$SSH_DROPIN" ] || [ -f "$LEGACY_SSH_DROPIN" ] ||
+    die '未找到本脚本管理的 SSH 配置。'
+  command -v ssh-keygen >/dev/null 2>&1 || die '找不到 ssh-keygen。'
+  command -v flock >/dev/null 2>&1 || die '找不到 flock。'
+
+  if [ -n "$RECOVERY_KEY_FILE" ]; then
+    [ -f "$RECOVERY_KEY_FILE" ] && [ -r "$RECOVERY_KEY_FILE" ] ||
+      die '无法读取应急 SSH 公钥文件。'
+    [ "$(stat -Lc '%s' -- "$RECOVERY_KEY_FILE")" -le 8194 ] ||
+      die '应急 SSH 公钥文件过大。'
+    mapfile -t key_lines < "$RECOVERY_KEY_FILE"
+    [ "${#key_lines[@]}" -eq 1 ] || die '应急 SSH 公钥文件必须只包含一行。'
+    PUBLIC_KEY=${key_lines[0]%$'\r'}
+  else
+    prompt_line '请粘贴应急 .pub 公钥的完整一行。'
+    prompt_for_public_key
+  fi
+  [[ -n "$PUBLIC_KEY" && "$PUBLIC_KEY" != *$'\n'* && "$PUBLIC_KEY" != *$'\r'* ]] &&
+    [ "${#PUBLIC_KEY}" -le 8192 ] || die '应急 SSH 公钥必须是有效的一行 .pub 文本。'
+  validate_public_key
+  fingerprint=$(printf '%s\n' "$PUBLIC_KEY" | ssh-keygen -l -f - | awk 'NR == 1 {print $2}')
+
+  [ -d "$ssh_dir" ] && [ ! -L "$ssh_dir" ] &&
+    [ "$(stat -c '%u:%a' -- "$ssh_dir")" = '0:700' ] ||
+    die 'root 的 .ssh 必须是 root 所有、权限为 0700 的普通目录。'
+  exec {lock_fd}<"$ssh_dir" || die '无法打开 root 的 .ssh 目录。'
+  flock -x -w 10 "$lock_fd" || die 'SSH 公钥文件正在维护，请稍后重试。'
+  [ ! -L "$key_file" ] || die '拒绝修改符号链接形式的 authorized_keys。'
+  require_root_private_file "$key_file" '现有 root SSH 公钥'
+  existing_keys=$(ssh-keygen -l -f "$key_file") ||
+    die '现有 authorized_keys 中没有可识别的 SSH 公钥。'
+  if awk -v fingerprint="$fingerprint" '$2 == fingerprint { found=1 } END { exit !found }' <<< "$existing_keys"; then
+    success "应急公钥已存在：$fingerprint"
+    return 0
+  fi
+  if [ "$INTERACTIVE" -eq 1 ]; then
+    prompt_line "将追加的应急公钥指纹：$fingerprint"
+    ask_yes_no '确认追加？' n || die '已取消，未修改公钥文件。'
+  fi
+
+  backup=$(mktemp "$ssh_dir/authorized_keys.before-recovery.XXXXXXXX") ||
+    die '无法创建备份；现有公钥未修改。'
+  if ! cat -- "$key_file" > "$backup"; then
+    rm -f -- "$backup"
+    die '备份现有公钥失败；现有公钥未修改。'
+  fi
+  prepared=$(mktemp "$ssh_dir/authorized_keys.XXXXXXXX") ||
+    die '无法创建临时公钥文件；现有公钥未修改。'
+  if ! { cat -- "$key_file" && printf '\n%s\n' "$PUBLIC_KEY"; } > "$prepared" ||
+    ! chown root:root -- "$prepared" || ! mv -fT -- "$prepared" "$key_file"; then
+    rm -f -- "$prepared"
+    die "追加失败。备份在 $backup"
+  fi
+  success "已追加应急公钥：$fingerprint"
+  info "原公钥文件备份：$backup"
+  info '保留当前 SSH 窗口，并使用应急私钥另开连接验证。'
+}
+
 read_existing_ignore_ip() {
   local raw entry result=''
   local -a entries
@@ -1044,6 +1130,11 @@ EOF
   rotate_telegram_token
   exit 0
 }
+
+if [ "$ADD_RECOVERY_KEY" -eq 1 ]; then
+  append_recovery_key
+  exit 0
+fi
 
 [ "$UPDATE_EXISTING" -eq 0 ] || prepare_existing_install_update
 
